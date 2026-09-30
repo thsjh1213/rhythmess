@@ -291,11 +291,15 @@
     height:2px;background:rgba(58,46,85,.35);z-index:0;
   }
   .rhythm-box{
-    position:relative;height:112px;width:360px;margin:0;
+    position:relative;height:112px;width:720px;margin:0;
     background:transparent;border-radius:16px;border:none;
   }
   .grid-line{position:absolute;top:6px;bottom:6px;width:0;border-left:2px dashed var(--line-mid);}
   .grid-line.half{border-left:2px dashed var(--line-faint);}
+  .mid-barline{
+    position:absolute;top:2px;bottom:2px;width:2px;
+    background:var(--ink-soft);border-radius:2px;z-index:1;
+  }
   .rhythm-box.over-target{background:rgba(255,246,220,.55) !important;}
   @keyframes shakeBox{
     0%,100%{transform:translateX(0);}
@@ -330,6 +334,7 @@
     position:absolute;top:6px;bottom:6px;
     border-radius:12px;background:#fff;border:3px solid var(--line-mid);
     cursor:grab;user-select:none;overflow:visible;
+    touch-action:none;
     box-shadow:0 3px 0 rgba(0,0,0,.10);
     transition:transform .12s ease, box-shadow .12s ease, background .12s ease;
   }
@@ -368,6 +373,13 @@
     position:relative;height:100px;
     border-radius:14px;background:#FBFAFF;border:2px solid #ECE7F9;
     cursor:grab;transition:transform .12s ease;
+    touch-action:none;user-select:none;
+  }
+  .palette-card.dragging{opacity:.35;}
+  .drag-ghost{
+    position:fixed;z-index:2000;pointer-events:none;
+    transform:translate(-50%,-50%) scale(1.06);
+    opacity:.92;box-shadow:0 10px 22px rgba(58,46,85,.28);
   }
   .palette-card:hover{transform:translateY(-3px);}
   .palette-card .card-inner{
@@ -530,14 +542,14 @@
 
   <div class="buddy-row">
     <div class="mascot"><div class="face"><div class="eye l"></div><div class="eye r"></div><div class="mouth"></div></div></div>
-    <div class="bubble">카드를 옮겨서 4박자를 완성해 봐!</div>
+    <div class="bubble">카드를 옮겨서 두 마디를 완성해 봐!</div>
   </div>
 
-  <p class="box-label">👉 리듬칸 (1마디 = 4박, 4/4박자)</p>
+  <p class="box-label">👉 리듬칸 (2마디 = 8박, 4/4박자)</p>
   <div class="rhythm-box-wrap">
     <div class="measure-frame">
       <div class="time-sig"><span>4</span><span>4</span></div>
-      <div id="rhythm-box" class="rhythm-box" ondragover="onBoxDragOver(event)" ondragleave="onBoxDragLeave(event)" ondrop="onBoxDrop(event)">
+      <div id="rhythm-box" class="rhythm-box">
         <div id="drop-preview" class="drop-preview"></div>
         <div id="drop-hint" class="drop-hint">여기로 카드를 끌어다 놓아요</div>
       </div>
@@ -550,7 +562,7 @@
   </div>
 
   <p class="box-label">👉 음표 · 쉼표 카드 보관함 (끌어서 사용해요)</p>
-  <div class="palette-wrap" id="palette-wrap" ondragover="onPaletteDragOver(event)" ondrop="onPaletteDrop(event)">
+  <div class="palette-wrap" id="palette-wrap">
     <div class="palette-row" id="palette-row"></div>
   </div>
   <footer class="hint">카드마다 점선 눈금으로 박자 길이를 보여줘요 · 배치한 카드를 다시 보관함으로 끌어오거나 ✕를 누르면 지워져요</footer>
@@ -562,6 +574,7 @@
    글리프는 유니코드 음악 기호(Noto Music 폰트)를 사용해 깔끔하게 표시합니다.
    ===================================================================== */
 const UNIT = 90;          // px per beat (활동1 악보 / 활동2 리듬칸)
+const TOTAL_BEATS = 8;     // 활동2 리듬칸 전체 용량 = 2마디(4/4박자) = 8박
 const PALETTE_UNIT = 78;   // px per beat (보관함 카드) — 설명 텍스트가 들어갈 여유 폭
 
 const NOTE_DEFS = {
@@ -621,6 +634,27 @@ function getCtx(){
   if(audioCtx.state === 'suspended') audioCtx.resume();
   return audioCtx;
 }
+
+/* iOS Safari는 AudioContext가 사용자 제스처(터치) 안에서 "무음 버퍼를 한 번
+   재생"해야 완전히 깨어난다 — resume()만으로는 소리가 안 나는 기기가 있다.
+   화면 어디든 처음 터치/클릭하는 순간 한 번만 실행해서 미리 깨워둔다. */
+let audioUnlocked = false;
+function unlockAudioForIOS(){
+  if(audioUnlocked) return;
+  audioUnlocked = true;
+  const ctx = getCtx();
+  const buffer = ctx.createBuffer(1, 1, 22050);
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.connect(ctx.destination);
+  src.start(0);
+  document.removeEventListener('touchend', unlockAudioForIOS);
+  document.removeEventListener('pointerdown', unlockAudioForIOS);
+  document.removeEventListener('click', unlockAudioForIOS);
+}
+document.addEventListener('touchend', unlockAudioForIOS, { passive:true });
+document.addEventListener('pointerdown', unlockAudioForIOS);
+document.addEventListener('click', unlockAudioForIOS);
 
 /* returns the source nodes created, so callers can stop() them early */
 function playWoodblock(ctx, time, accent){
@@ -908,15 +942,11 @@ function renderPalette(){
     card.style.width = (def.beats*PALETTE_UNIT) + 'px';
     card.style.background = def.bg;
     card.style.borderColor = def.color;
-    card.draggable = true;
     card.innerHTML = `
       ${tickMarksHTML(def.beats, true)}
       <div class="card-inner">${glyphHTML(type, CARD_GLYPH_COLOR)}<div class="label cardname">${beatCardLabel(type)}</div></div>`;
-    card.addEventListener('dragstart', (e)=>{
-      dragPayload = { mode:'new', type };
-      e.dataTransfer.setData('text/plain', 'new:'+type);
-    });
-    card.addEventListener('click', ()=> showCardInfo(type));
+    card.addEventListener('pointerdown', (e)=> onCardPointerDown(e, card, { mode:'new', type }));
+    card.addEventListener('click', ()=> { if(!suppressNextClick) showCardInfo(type); });
     (def.kind === 'note' ? notesGroup : restsGroup).appendChild(card);
   });
 
@@ -929,20 +959,26 @@ function renderPalette(){
 
 function buildGrid(){
   const box = document.getElementById('rhythm-box');
-  box.querySelectorAll('.grid-line').forEach(n=>n.remove());
-  for(let i=1;i<4;i++){
+  box.querySelectorAll('.grid-line, .mid-barline').forEach(n=>n.remove());
+  for(let i=1;i<TOTAL_BEATS;i++){
+    if(i === TOTAL_BEATS/2) continue; // 마디 경계는 점선 대신 아래의 굵은 세로줄로 표시
     const line = document.createElement('div');
     line.className = 'grid-line';
     line.style.left = (i*UNIT) + 'px';
     box.appendChild(line);
   }
-  for(let i=0;i<8;i++){
+  for(let i=0;i<TOTAL_BEATS*2;i++){
     if(i%2===0) continue;
     const line = document.createElement('div');
     line.className = 'grid-line half';
     line.style.left = (i*UNIT/2) + 'px';
     box.appendChild(line);
   }
+  // 1마디 / 2마디 경계에 굵은 세로줄(마디 구분선)
+  const mid = document.createElement('div');
+  mid.className = 'mid-barline';
+  mid.style.left = ((TOTAL_BEATS/2)*UNIT) + 'px';
+  box.appendChild(mid);
 }
 
 function totalBeatsUsed(){
@@ -968,7 +1004,7 @@ function beatCardLabel(type){
 function showDropPreview(beats){
   const preview = document.getElementById('drop-preview');
   const offset = totalBeatsUsed();
-  if(beats == null || offset + beats > 4 + 1e-6){
+  if(beats == null || offset + beats > TOTAL_BEATS + 1e-6){
     preview.style.display = 'none';
     return;
   }
@@ -989,47 +1025,125 @@ function rejectDrop(){
   setTimeout(()=> box.classList.remove('reject'), 360);
 }
 
-function onBoxDragOver(e){
+/* ---- 포인터 기반 드래그 앤 드롭 (마우스 + 터치/펜 공용) ----
+   HTML5 네이티브 draggable은 터치 기기(태블릿/휴대폰)에서 동작하지 않으므로,
+   Pointer Events(마우스·터치·펜을 하나의 API로 통일)로 직접 구현한다. */
+let activeDrag = null; // { pointerId, payload, sourceEl, ghost, startX, startY, moved }
+const DRAG_THRESHOLD = 6; // px — 이보다 적게 움직이면 탭(클릭)으로 간주
+let suppressNextClick = false; // 실제로 드래그가 끝난 뒤 브라우저가 뒤이어 쏘는 click을 무시
+
+function onCardPointerDown(e, sourceEl, payload){
+  if(e.pointerType === 'mouse' && e.button !== 0) return;
+  activeDrag = {
+    pointerId: e.pointerId,
+    payload,
+    sourceEl,
+    ghost: null,
+    startX: e.clientX,
+    startY: e.clientY,
+    moved: false,
+  };
+  document.addEventListener('pointermove', onDragPointerMove);
+  document.addEventListener('pointerup', onDragPointerUp);
+  document.addEventListener('pointercancel', onDragPointerUp);
+}
+
+function startGhost(clientX, clientY){
+  const d = activeDrag;
+  const rect = d.sourceEl.getBoundingClientRect();
+  const ghost = d.sourceEl.cloneNode(true);
+  ghost.className = d.sourceEl.className + ' drag-ghost';
+  ghost.style.width = rect.width + 'px';
+  ghost.style.height = rect.height + 'px';
+  ghost.style.left = clientX + 'px';
+  ghost.style.top = clientY + 'px';
+  document.body.appendChild(ghost);
+  d.ghost = ghost;
+  d.offsetX = 0;
+  d.offsetY = 0;
+  d.sourceEl.classList.add('dragging');
+}
+
+function positionGhost(clientX, clientY){
+  if(!activeDrag || !activeDrag.ghost) return;
+  activeDrag.ghost.style.left = clientX + 'px';
+  activeDrag.ghost.style.top = clientY + 'px';
+}
+
+function pointInRect(x, y, rect){
+  return x>=rect.left && x<=rect.right && y>=rect.top && y<=rect.bottom;
+}
+
+function onDragPointerMove(e){
+  if(!activeDrag || e.pointerId !== activeDrag.pointerId) return;
   e.preventDefault();
+  const d = activeDrag;
+  if(!d.moved){
+    const dx = e.clientX - d.startX, dy = e.clientY - d.startY;
+    if(Math.hypot(dx,dy) < DRAG_THRESHOLD) return;
+    d.moved = true;
+    dragPayload = d.payload;
+    startGhost(e.clientX, e.clientY);
+  }
+  positionGhost(e.clientX, e.clientY);
+
   const box = document.getElementById('rhythm-box');
-  box.classList.add('over-target');
-  if(dragPayload && dragPayload.mode === 'new'){
-    showDropPreview(NOTE_DEFS[dragPayload.type].beats);
+  const boxRect = box.getBoundingClientRect();
+  const overBox = pointInRect(e.clientX, e.clientY, boxRect);
+  box.classList.toggle('over-target', overBox);
+  if(overBox && d.payload.mode === 'new'){
+    showDropPreview(NOTE_DEFS[d.payload.type].beats);
   } else {
     hideDropPreview();
   }
+
+  const palette = document.getElementById('palette-wrap');
+  const paletteRect = palette.getBoundingClientRect();
+  const overPalette = d.payload.mode === 'move' && pointInRect(e.clientX, e.clientY, paletteRect);
+  palette.classList.toggle('over-target', overPalette);
 }
 
-function onBoxDragLeave(e){
-  const box = document.getElementById('rhythm-box');
-  if(!box.contains(e.relatedTarget)){
-    box.classList.remove('over-target');
-    hideDropPreview();
-  }
-}
+function onDragPointerUp(e){
+  if(!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+  const d = activeDrag;
+  document.removeEventListener('pointermove', onDragPointerMove);
+  document.removeEventListener('pointerup', onDragPointerUp);
+  document.removeEventListener('pointercancel', onDragPointerUp);
 
-function onBoxDrop(e){
-  e.preventDefault();
   const box = document.getElementById('rhythm-box');
+  const palette = document.getElementById('palette-wrap');
   box.classList.remove('over-target');
+  palette.classList.remove('over-target');
   hideDropPreview();
+  d.sourceEl.classList.remove('dragging');
+  if(d.ghost) d.ghost.remove();
 
-  if(!dragPayload) return;
+  if(d.moved){
+    const boxRect = box.getBoundingClientRect();
+    const paletteRect = palette.getBoundingClientRect();
+    const overBox = pointInRect(e.clientX, e.clientY, boxRect);
+    const overPalette = pointInRect(e.clientX, e.clientY, paletteRect);
 
-  if(dragPayload.mode === 'new'){
-    const type = dragPayload.type;
-    const beats = NOTE_DEFS[type].beats;
-    if(totalBeatsUsed() + beats <= 4 + 1e-6){
-      placedCards.push({ uid: uidCounter++, type });
-    } else {
-      rejectDrop();
+    if(d.payload.mode === 'new' && overBox){
+      const beats = NOTE_DEFS[d.payload.type].beats;
+      if(totalBeatsUsed() + beats <= TOTAL_BEATS + 1e-6){
+        placedCards.push({ uid: uidCounter++, type: d.payload.type });
+      } else {
+        rejectDrop();
+      }
+    } else if(d.payload.mode === 'move' && overPalette){
+      placedCards = placedCards.filter(c=>c.uid!==d.payload.uid);
     }
+    // 리듬칸 안 카드를 리듬칸 위로 다시 놓는 경우는 순서를 바꾸지 않는다 —
+    // 제거는 보관함 쪽으로 드래그하거나 ✕ 버튼으로만 한다.
+    renderBox();
+    updatePlayButton();
+    suppressNextClick = true;
+    setTimeout(()=>{ suppressNextClick = false; }, 300);
   }
-  // 'move' 모드(이미 놓인 카드를 다시 리듬칸 위로 드래그)는 순서를 바꾸지 않는다 —
-  // 제거는 보관함 쪽으로 드래그하거나 ✕ 버튼으로만 한다.
+
   dragPayload = null;
-  renderBox();
-  updatePlayButton();
+  activeDrag = null;
 }
 
 function renderBox(){
@@ -1047,7 +1161,6 @@ function renderBox(){
     el.style.width = (def.beats*UNIT - 8) + 'px';
     el.style.borderColor = def.color;
     el.style.background = def.bg;
-    el.draggable = true;
     el.dataset.uid = c.uid;
     el.innerHTML = `
       <div class="rm" title="지우기">✕</div>
@@ -1060,13 +1173,11 @@ function renderBox(){
       renderBox();
       updatePlayButton();
     });
-    el.addEventListener('click', ()=> showCardInfo(c.type));
-    el.addEventListener('dragstart', (e)=>{
-      dragPayload = { mode:'move', uid:c.uid };
-      e.dataTransfer.setData('text/plain', 'move:'+c.uid);
-      el.classList.add('dragging');
+    el.addEventListener('click', ()=> { if(!suppressNextClick) showCardInfo(c.type); });
+    el.addEventListener('pointerdown', (e)=>{
+      if(e.target.closest('.rm')) return;
+      onCardPointerDown(e, el, { mode:'move', uid:c.uid });
     });
-    el.addEventListener('dragend', ()=> el.classList.remove('dragging'));
 
     box.appendChild(el);
     offset += def.beats;
@@ -1074,7 +1185,7 @@ function renderBox(){
 }
 
 function updatePlayButton(){
-  document.getElementById('a2-play').disabled = totalBeatsUsed() !== 4;
+  document.getElementById('a2-play').disabled = totalBeatsUsed() !== TOTAL_BEATS;
 }
 
 let cardInfoTimer = null;
@@ -1089,23 +1200,6 @@ function showCardInfo(type){
   toast.classList.add('show');
   if(cardInfoTimer) clearTimeout(cardInfoTimer);
   cardInfoTimer = setTimeout(()=> toast.classList.remove('show'), 2200);
-}
-
-function onPaletteDragOver(e){
-  if(dragPayload && dragPayload.mode==='move'){
-    e.preventDefault();
-    document.getElementById('palette-wrap').classList.add('over-target');
-  }
-}
-function onPaletteDrop(e){
-  e.preventDefault();
-  document.getElementById('palette-wrap').classList.remove('over-target');
-  if(dragPayload && dragPayload.mode==='move'){
-    placedCards = placedCards.filter(c=>c.uid!==dragPayload.uid);
-  }
-  dragPayload = null;
-  renderBox();
-  updatePlayButton();
 }
 
 let a2Controller = null;
@@ -1202,8 +1296,15 @@ document.addEventListener('DOMContentLoaded', () => {
   shuffleActivity1();
   updateTierTabs();
 });
-document.addEventListener('dragend', () => {
+document.addEventListener('pointercancel', () => {
+  if(activeDrag){
+    activeDrag.sourceEl.classList.remove('dragging');
+    if(activeDrag.ghost) activeDrag.ghost.remove();
+    activeDrag = null;
+  }
+  dragPayload = null;
   document.getElementById('rhythm-box').classList.remove('over-target');
+  document.getElementById('palette-wrap').classList.remove('over-target');
   hideDropPreview();
 });
 </script>
