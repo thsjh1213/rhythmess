@@ -248,7 +248,7 @@
   }
   /* 쉼표 전용: 항상 보이는 회색 둥근 사각형 배경 (박자 길이만큼 폭을 채움) */
   .score-note.rest-note .glyph-wrap{
-    background:#E3E0EA;border:1.5px solid #C9C3DA;
+    background:rgba(227,224,234,.3);border:1.5px solid rgba(201,195,218,.5);
   }
   .score-note .label{
     position:relative;z-index:1;
@@ -290,6 +290,34 @@
     content:"";position:absolute;left:0;right:14px;top:65px;
     height:2px;background:rgba(58,46,85,.35);z-index:0;
   }
+  .measure-frame + .measure-frame{margin-top:14px;}
+  /* 둘째 줄부터는 박자표(4/4)를 숨기되 자리는 유지해서 줄 정렬이 어긋나지 않게 */
+  .measure-frame.no-sig .time-sig{visibility:hidden;}
+  /* + / − 버튼 줄: 리듬칸 줄(.measure-frame)과 같은 구조(박자표 자리 + 720px + 겹세로줄 자리)로 만들어
+     화면 폭과 상관없이 가운데 굵은 마디선(4박 위치)의 바로 아래에 버튼 중심이 오게 한다 */
+  .row-controls{
+    position:relative;display:flex;justify-content:center;
+    min-width:min-content;margin-top:10px;
+  }
+  /* 폭만 맞추는 자리표시자라서 높이는 0으로 (안 그러면 버튼 아래 여백이 커진다) */
+  .row-controls .time-sig, .row-controls .score-barline{visibility:hidden;height:0;margin-top:0;align-self:flex-start;}
+  .row-controls-box{position:relative;width:720px;height:30px;}
+  .row-btn{
+    width:30px;height:30px;border-radius:50%;border:none;cursor:pointer;
+    font-family:'Jua',sans-serif;font-size:20px;line-height:1;color:#fff;padding:0;
+    display:flex;align-items:center;justify-content:center;
+    transition:transform .08s ease, box-shadow .08s ease;
+  }
+  .row-btn.plus{
+    position:absolute;left:50%;top:0;margin-left:-14px;
+    background:var(--sky);box-shadow:0 3px 0 var(--sky-dark);
+  }
+  .row-btn.minus{
+    position:absolute;left:calc(50% + 28px);top:0;
+    background:#B9B0D0;box-shadow:0 3px 0 #9A90B8;
+  }
+  .row-btn:active{transform:translateY(2px);box-shadow:none;}
+  .row-btn:disabled{opacity:.4;cursor:not-allowed;transform:none;}
   .rhythm-box{
     position:relative;height:112px;width:720px;margin:0;
     background:transparent;border-radius:16px;border:none;
@@ -542,16 +570,17 @@
 
   <div class="buddy-row">
     <div class="mascot"><div class="face"><div class="eye l"></div><div class="eye r"></div><div class="mouth"></div></div></div>
-    <div class="bubble">카드를 옮겨서 두 마디를 완성해 봐!</div>
+    <div id="a2-bubble" class="bubble">카드를 옮겨서 두 마디를 완성해 봐!</div>
   </div>
 
-  <p class="box-label">👉 리듬칸 (2마디 = 8박, 4/4박자)</p>
+  <p class="box-label">👉 리듬칸 (한 줄 = 2마디 = 8박, 4/4박자)</p>
   <div class="rhythm-box-wrap">
-    <div class="measure-frame">
+    <div id="rows-host"></div>
+    <div class="row-controls">
       <div class="time-sig"><span>4</span><span>4</span></div>
-      <div id="rhythm-box" class="rhythm-box">
-        <div id="drop-preview" class="drop-preview"></div>
-        <div id="drop-hint" class="drop-hint">여기로 카드를 끌어다 놓아요</div>
+      <div class="row-controls-box">
+        <button id="row-add" class="row-btn plus" onclick="addRow()" title="한 줄 더 만들기" aria-label="한 줄 더 만들기">+</button>
+        <button id="row-remove" class="row-btn minus" onclick="removeRow()" title="마지막 줄 지우기" aria-label="마지막 줄 지우기" style="display:none">−</button>
       </div>
       <div class="score-barline final"></div>
     </div>
@@ -582,13 +611,13 @@ const NOTE_DEFS = {
   eighthpair:   { beats:1,   label:'티티',       name:'8분음표',   glyph:'\u{1D160}\u{1D160}', fontSize:46, color:'var(--sky)',    bg:'rgba(222,235,255,.55)', kind:'note' },
   eighth:       { beats:0.5, label:'티',        name:'8분음표',   glyph:'\u{1D160}',          fontSize:46, color:'var(--sky)',    bg:'rgba(216,240,255,.55)', kind:'note' },
   half:         { beats:2,   label:'타아',       name:'2분음표',   glyph:'\u{1D15E}',          fontSize:46, color:'var(--grass)',  bg:'rgba(221,246,236,.55)', kind:'note' },
-  dottedQuarter:{ beats:1.5, label:'타.',       name:'점4분음표',  glyph:'\u{1D15F}',          fontSize:46, color:'var(--amber)',  bg:'rgba(255,234,196,.55)', kind:'note', dotted:true },
-  dottedHalf:   { beats:3,   label:'타아.',      name:'점2분음표',  glyph:'\u{1D15E}',          fontSize:46, color:'var(--indigo)', bg:'rgba(229,232,255,.55)', kind:'note', dotted:true },
-  whole:        { beats:4,   label:'온음표(4박)', name:'온음표',    glyph:'\u{1D15D}',         fontSize:46, color:'var(--berry)',  bg:'rgba(251,224,240,.55)', kind:'note' },
-  quarterRest:  { beats:1,   label:'쉿',        name:'4분쉼표',   glyph:'\u{1D13D}',          fontSize:46, color:'var(--plum)',   bg:'rgba(234,225,250,.55)', kind:'rest' },
-  eighthRest:   { beats:0.5, label:'쉬',        name:'8분쉼표',   glyph:'\u{1D13E}',          fontSize:46, color:'var(--plum)',   bg:'rgba(241,234,252,.55)', kind:'rest' },
-  halfRest:     { beats:2,   label:'쉬어(2박)',  name:'2분쉼표',   glyph:'\u{1D13C}',          fontSize:46, color:'var(--plum-dark)', bg:'rgba(255,242,207,.55)', kind:'rest' },
-  wholeRest:    { beats:4,   label:'쉬어(4박)',  name:'온쉼표',    glyph:'\u{1D13B}',          fontSize:46, color:'var(--plum-dark)', bg:'rgba(238,225,204,.55)', kind:'rest' },
+  dottedQuarter:{ beats:1.5, label:'타이',       name:'점4분음표',  glyph:'\u{1D15F}',          fontSize:46, color:'var(--amber)',  bg:'rgba(255,234,196,.55)', kind:'note', dotted:true },
+  dottedHalf:   { beats:3,   label:'타아아',      name:'점2분음표',  glyph:'\u{1D15E}',          fontSize:46, color:'var(--indigo)', bg:'rgba(229,232,255,.55)', kind:'note', dotted:true },
+  whole:        { beats:4,   label:'타아아아',   name:'온음표',    glyph:'\u{1D15D}',         fontSize:46, color:'var(--berry)',  bg:'rgba(251,224,240,.55)', kind:'note' },
+  quarterRest:  { beats:1,   label:'쉿',        name:'4분쉼표',   glyph:'\u{1D13D}',          fontSize:46, color:'var(--plum)',   bg:'rgba(234,225,250,.55)', kind:'rest', staffOffset:10, act2Offset:10 },
+  eighthRest:   { beats:0.5, label:'쉬',        name:'8분쉼표',   glyph:'\u{1D13E}',          fontSize:46, color:'var(--plum)',   bg:'rgba(241,234,252,.55)', kind:'rest', staffOffset:15, act2Offset:25 },
+  halfRest:     { beats:2,   label:'쉬어',      name:'2분쉼표',   glyph:'\u{1D13C}',          fontSize:46, color:'var(--plum-dark)', bg:'rgba(255,242,207,.55)', kind:'rest', staffOffset:-1, act2Offset:2 },
+  wholeRest:    { beats:4,   label:'쉬어어어',   name:'온쉼표',    glyph:'\u{1D13B}',          fontSize:46, color:'var(--plum-dark)', bg:'rgba(238,225,204,.55)', kind:'rest', staffOffset:14, act2Offset:13 },
 };
 const CARD_GLYPH_COLOR = '#332748'; /* 활동2 카드 보관함: 음표 색은 검정 계열로 통일, 대신 카드 배경색으로 구분 */
 
@@ -616,13 +645,25 @@ function tickMarksHTML(beats, full){
   return html;
 }
 
-function glyphHTML(type, colorOverride){
+function glyphHTML(type, colorOverride, alignToStaff, extraShift){
   const def = NOTE_DEFS[type];
   const col = colorOverride || def.color;
   const dot = def.dotted
     ? `<span class="aug-dot" style="color:${col};font-size:${Math.round(def.fontSize*0.16)}px;top:10px;">●</span>`
     : '';
-  return `<div class="note-visual"><span class="glyph" style="color:${col};font-size:${def.fontSize}px;line-height:1;font-family:'Noto Music','Segoe UI Symbol','Apple Symbols',serif;">${def.glyph}</span>${dot}</div>`;
+  /* 온쉼표(𝄻)·2분쉼표(𝄼)는 글리프 내부의 굵은 가로줄(bar)이 자기 글자상자
+     안에서 위/아래로 치우쳐 있어서, 그냥 세로 중앙정렬만 하면 악보의 기준
+     가로선과 겹치지 않는다. 악보(활동1)에서는 staffOffset, 활동2 카드에서는
+     act2Offset으로 각각 따로 맞춰준다.
+     extraShift는 모든 음표/쉼표에 공통으로 더해지는 전체 하강값. */
+  let offset = alignToStaff ? (def.staffOffset || 0) : (def.act2Offset || 0);
+  offset += (extraShift || 0);
+  /* 음표(쉼표 아님)는 오늘 오전 버전 위치가 더 나았다는 피드백으로 2px 위로 되돌림 */
+  if(def.kind === 'note') offset -= 2;
+  /* 활동1(alignToStaff=true) 악보의 음표는 추가로 2px 더 위로 */
+  if(def.kind === 'note' && alignToStaff) offset -= 2;
+  const transform = offset ? ` transform:translateY(${offset}px);` : '';
+  return `<div class="note-visual"><span class="glyph" style="color:${col};font-size:${def.fontSize}px;line-height:1;font-family:'Noto Music','Segoe UI Symbol','Apple Symbols',serif;${transform}">${def.glyph}</span>${dot}</div>`;
 }
 
 /* =====================================================================
@@ -817,7 +858,7 @@ function makeScoreNoteEl(type){
   wrap.style.width = (def.beats*UNIT) + 'px';
   const dividers = (isRest && def.beats > 1) ? restDividerHTML(def.beats) : '';
   wrap.innerHTML = `
-    <div class="glyph-wrap">${dividers}${glyphHTML(type)}</div>
+    <div class="glyph-wrap">${dividers}${glyphHTML(type, null, true, 3)}</div>
     <div class="label">${def.label}</div>`;
   return wrap;
 }
@@ -918,8 +959,12 @@ const TIER1_TYPES = ['whole','half','quarter','eighthpair','quarterRest'];
 const TIER2_TYPES = TIER1_TYPES.concat(['eighthRest','halfRest','wholeRest']);
 const TIER3_TYPES = TIER2_TYPES.concat(['dottedQuarter','dottedHalf','eighth']);
 const TIER_TYPE_POOLS = { 1:TIER1_TYPES, 2:TIER2_TYPES, 3:TIER3_TYPES };
-let placedCards = [];
+/* 리듬칸은 최대 4줄. rows[i] = i번째 줄에 놓인 카드 배열 (한 줄 = 8박) */
+const MAX_ROWS = 4;
+let rows = [[]];
+let rowEls = [];            // 각 줄의 .rhythm-box DOM
 let uidCounter = 1;
+function allCards(){ return rows.reduce((a, r)=> a.concat(r), []); }
 let dragPayload = null;
 
 function currentPaletteTypes(){
@@ -944,7 +989,7 @@ function renderPalette(){
     card.style.borderColor = def.color;
     card.innerHTML = `
       ${tickMarksHTML(def.beats, true)}
-      <div class="card-inner">${glyphHTML(type, CARD_GLYPH_COLOR)}<div class="label cardname">${beatCardLabel(type)}</div></div>`;
+      <div class="card-inner">${glyphHTML(type, CARD_GLYPH_COLOR, false, 3)}<div class="label cardname">${beatCardLabel(type)}</div></div>`;
     card.addEventListener('pointerdown', (e)=> onCardPointerDown(e, card, { mode:'new', type }));
     card.addEventListener('click', ()=> { if(!suppressNextClick) showCardInfo(type); });
     (def.kind === 'note' ? notesGroup : restsGroup).appendChild(card);
@@ -957,8 +1002,51 @@ function renderPalette(){
   row.appendChild(restsGroup);
 }
 
-function buildGrid(){
-  const box = document.getElementById('rhythm-box');
+/* 줄 DOM 전체를 rows 개수에 맞춰 다시 만든다 (줄을 더하거나 뺄 때만 호출) */
+function buildRows(){
+  const host = document.getElementById('rows-host');
+  host.innerHTML = '';
+  rowEls = [];
+  rows.forEach((_, i)=>{
+    const frame = document.createElement('div');
+    frame.className = 'measure-frame';
+    frame.innerHTML = `
+      <div class="time-sig"><span>4</span><span>4</span></div>
+      <div class="rhythm-box">
+        <div class="drop-preview"></div>
+        <div class="drop-hint">여기로 카드를 끌어다 놓아요</div>
+      </div>
+      <div class="score-barline final"></div>`;
+    host.appendChild(frame);
+    const box = frame.querySelector('.rhythm-box');
+    rowEls.push(box);
+    buildGrid(box);
+  });
+  renderBox();
+  updateRowControls();
+  updatePlayButton();
+}
+
+function updateRowControls(){
+  document.getElementById('row-add').disabled = rows.length >= MAX_ROWS;
+  document.getElementById('row-remove').style.display = rows.length > 1 ? 'flex' : 'none';
+  document.getElementById('a2-bubble').textContent =
+    rows.length > 1 ? `카드를 옮겨서 ${rows.length}줄을 모두 완성해 봐!` : '카드를 옮겨서 두 마디를 완성해 봐!';
+}
+
+function addRow(){
+  if(a2Controller || rows.length >= MAX_ROWS) return;
+  rows.push([]);
+  buildRows();
+}
+
+function removeRow(){
+  if(a2Controller || rows.length <= 1) return;
+  rows.pop();   // 마지막 줄에 놓인 카드는 함께 사라진다(보관함으로 돌아간 것과 같음)
+  buildRows();
+}
+
+function buildGrid(box){
   box.querySelectorAll('.grid-line, .mid-barline').forEach(n=>n.remove());
   for(let i=1;i<TOTAL_BEATS;i++){
     if(i === TOTAL_BEATS/2) continue; // 마디 경계는 점선 대신 아래의 굵은 세로줄로 표시
@@ -981,8 +1069,8 @@ function buildGrid(){
   box.appendChild(mid);
 }
 
-function totalBeatsUsed(){
-  return placedCards.reduce((s,c)=> s + NOTE_DEFS[c.type].beats, 0);
+function totalBeatsUsed(rowIdx){
+  return rows[rowIdx].reduce((s,c)=> s + NOTE_DEFS[c.type].beats, 0);
 }
 
 /* 카드에 표시할 문구: '음표이름(박자표현)' — 소수점 대신 '반 박' / '1박 반' 사용 */
@@ -1001,23 +1089,29 @@ function beatCardLabel(type){
    새 카드가 이어 붙는다. 어디에 드롭하든 위치는 항상 "현재 채워진 만큼의
    바로 다음 자리"로 결정되고, 남은 자리보다 긴 카드는 거부되어 보관함으로
    돌아간다(=그냥 추가되지 않는다). */
-function showDropPreview(beats){
-  const preview = document.getElementById('drop-preview');
-  const offset = totalBeatsUsed();
-  if(beats == null || offset + beats > TOTAL_BEATS + 1e-6){
-    preview.style.display = 'none';
-    return;
-  }
+function showDropPreview(rowIdx, beats){
+  hideDropPreview();
+  const preview = rowEls[rowIdx].querySelector('.drop-preview');
+  const offset = totalBeatsUsed(rowIdx);
+  if(beats == null || offset + beats > TOTAL_BEATS + 1e-6) return;
   preview.style.display = 'block';
   preview.style.left = (offset*UNIT + 4) + 'px';
   preview.style.width = (beats*UNIT - 8) + 'px';
 }
 function hideDropPreview(){
-  document.getElementById('drop-preview').style.display = 'none';
+  rowEls.forEach(b=> { b.querySelector('.drop-preview').style.display = 'none'; });
 }
 
-function rejectDrop(){
-  const box = document.getElementById('rhythm-box');
+/* 포인터 아래에 있는 줄의 번호 (없으면 -1) */
+function rowIndexAt(x, y){
+  for(let i=0;i<rowEls.length;i++){
+    if(pointInRect(x, y, rowEls[i].getBoundingClientRect())) return i;
+  }
+  return -1;
+}
+
+function rejectDrop(rowIdx){
+  const box = rowEls[rowIdx];
   box.classList.remove('reject');
   // reflow to allow the animation to replay if triggered again quickly
   void box.offsetWidth;
@@ -1087,12 +1181,10 @@ function onDragPointerMove(e){
   }
   positionGhost(e.clientX, e.clientY);
 
-  const box = document.getElementById('rhythm-box');
-  const boxRect = box.getBoundingClientRect();
-  const overBox = pointInRect(e.clientX, e.clientY, boxRect);
-  box.classList.toggle('over-target', overBox);
-  if(overBox && d.payload.mode === 'new'){
-    showDropPreview(NOTE_DEFS[d.payload.type].beats);
+  const rIdx = rowIndexAt(e.clientX, e.clientY);
+  rowEls.forEach((b, i)=> b.classList.toggle('over-target', i === rIdx));
+  if(rIdx >= 0 && d.payload.mode === 'new'){
+    showDropPreview(rIdx, NOTE_DEFS[d.payload.type].beats);
   } else {
     hideDropPreview();
   }
@@ -1110,29 +1202,27 @@ function onDragPointerUp(e){
   document.removeEventListener('pointerup', onDragPointerUp);
   document.removeEventListener('pointercancel', onDragPointerUp);
 
-  const box = document.getElementById('rhythm-box');
   const palette = document.getElementById('palette-wrap');
-  box.classList.remove('over-target');
+  rowEls.forEach(b=> b.classList.remove('over-target'));
   palette.classList.remove('over-target');
   hideDropPreview();
   d.sourceEl.classList.remove('dragging');
   if(d.ghost) d.ghost.remove();
 
   if(d.moved){
-    const boxRect = box.getBoundingClientRect();
     const paletteRect = palette.getBoundingClientRect();
-    const overBox = pointInRect(e.clientX, e.clientY, boxRect);
+    const rIdx = rowIndexAt(e.clientX, e.clientY);
     const overPalette = pointInRect(e.clientX, e.clientY, paletteRect);
 
-    if(d.payload.mode === 'new' && overBox){
+    if(d.payload.mode === 'new' && rIdx >= 0){
       const beats = NOTE_DEFS[d.payload.type].beats;
-      if(totalBeatsUsed() + beats <= TOTAL_BEATS + 1e-6){
-        placedCards.push({ uid: uidCounter++, type: d.payload.type });
+      if(totalBeatsUsed(rIdx) + beats <= TOTAL_BEATS + 1e-6){
+        rows[rIdx].push({ uid: uidCounter++, type: d.payload.type });
       } else {
-        rejectDrop();
+        rejectDrop(rIdx);
       }
     } else if(d.payload.mode === 'move' && overPalette){
-      placedCards = placedCards.filter(c=>c.uid!==d.payload.uid);
+      rows = rows.map(r=> r.filter(c=>c.uid!==d.payload.uid));
     }
     // 리듬칸 안 카드를 리듬칸 위로 다시 놓는 경우는 순서를 바꾸지 않는다 —
     // 제거는 보관함 쪽으로 드래그하거나 ✕ 버튼으로만 한다.
@@ -1147,13 +1237,17 @@ function onDragPointerUp(e){
 }
 
 function renderBox(){
-  const box = document.getElementById('rhythm-box');
+  rowEls.forEach((box, rowIdx)=> renderRow(box, rowIdx));
+}
+
+function renderRow(box, rowIdx){
   box.querySelectorAll('.placed-card').forEach(n=>n.remove());
-  const hint = document.getElementById('drop-hint');
-  hint.style.display = placedCards.length ? 'none' : 'flex';
+  const hint = box.querySelector('.drop-hint');
+  /* 안내 문구는 첫 줄이 비어 있을 때만 보여준다 (모든 줄에 반복되면 어수선하므로) */
+  hint.style.display = (rowIdx === 0 && rows[0].length === 0) ? 'flex' : 'none';
 
   let offset = 0;
-  placedCards.forEach(c=>{
+  rows[rowIdx].forEach(c=>{
     const def = NOTE_DEFS[c.type];
     const el = document.createElement('div');
     el.className = 'placed-card';
@@ -1165,11 +1259,11 @@ function renderBox(){
     el.innerHTML = `
       <div class="rm" title="지우기">✕</div>
       ${tickMarksHTML(def.beats, true)}
-      <div class="card-inner">${glyphHTML(c.type, CARD_GLYPH_COLOR)}<div class="label cardname">${beatCardLabel(c.type)}</div></div>`;
+      <div class="card-inner">${glyphHTML(c.type, CARD_GLYPH_COLOR, false, 3)}<div class="label cardname">${beatCardLabel(c.type)}</div></div>`;
 
     el.querySelector('.rm').addEventListener('click', (e)=>{
       e.stopPropagation();
-      placedCards = placedCards.filter(p=>p.uid!==c.uid);
+      rows[rowIdx] = rows[rowIdx].filter(p=>p.uid!==c.uid);
       renderBox();
       updatePlayButton();
     });
@@ -1185,7 +1279,9 @@ function renderBox(){
 }
 
 function updatePlayButton(){
-  document.getElementById('a2-play').disabled = totalBeatsUsed() !== TOTAL_BEATS;
+  /* 만들어 둔 모든 줄이 꽉 차야 연주할 수 있다 */
+  const allFull = rows.every((_, i)=> Math.abs(totalBeatsUsed(i) - TOTAL_BEATS) < 1e-6);
+  document.getElementById('a2-play').disabled = !allFull;
 }
 
 let cardInfoTimer = null;
@@ -1206,8 +1302,9 @@ let a2Controller = null;
 function playActivity2(){
   const btn = document.getElementById('a2-play');
   btn.disabled = true;
-  const types = placedCards.map(c=>c.type);
-  const els = placedCards.map(c=> document.querySelector(`.placed-card[data-uid="${c.uid}"]`));
+  const cards = allCards();   // 1줄 → 2줄 → … 순서로 이어서 연주
+  const types = cards.map(c=>c.type);
+  const els = cards.map(c=> document.querySelector(`.placed-card[data-uid="${c.uid}"]`));
   a2Controller = scheduleCells(types, els, ()=>{ a2Controller = null; updatePlayButton(); });
 }
 
@@ -1230,7 +1327,7 @@ function updateTierTabs(){
 function onTierChanged(){
   updateTierTabs();
   // 단계가 바뀌면 활동2에 놓여있던 카드가 더 이상 유효하지 않을 수 있으므로 비워준다
-  placedCards = [];
+  rows = rows.map(()=> []);
   renderBox();
   updatePlayButton();
   renderPalette();
@@ -1291,7 +1388,7 @@ function onPasswordModalKeydown(e){
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  buildGrid();
+  buildRows();
   renderPalette();
   shuffleActivity1();
   updateTierTabs();
@@ -1303,7 +1400,7 @@ document.addEventListener('pointercancel', () => {
     activeDrag = null;
   }
   dragPayload = null;
-  document.getElementById('rhythm-box').classList.remove('over-target');
+  rowEls.forEach(b=> b.classList.remove('over-target'));
   document.getElementById('palette-wrap').classList.remove('over-target');
   hideDropPreview();
 });
